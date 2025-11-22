@@ -20,7 +20,7 @@ except ImportError:
     apikey = "YOUR_GEMINI_API_KEY_HERE"
 
 try:
-    from weather_config import weather_api_key
+    from weather_config import weather_api_keyC:
 except ImportError:
     print("Warning: 'weather_api_key' not found. Using placeholder.")
     weather_api_key = "YOUR_OPENWEATHERMAP_API_KEY_HERE"
