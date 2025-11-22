@@ -11,29 +11,20 @@ import datetime
 import random
 import pyttsx3
 import requests
-# Assuming these imports contain your actual keys
-# from config import apikey
-# from weather_config import weather_api_key
+import re
 
-# --- PLACEHOLDER CONFIGURATION (Replace with your actual imports/keys) ---
-# NOTE: The original code imported these from config/weather_config.
-# For this example to be runnable, we assume they are defined here.
 try:
     from config import apikey
 except ImportError:
     print("Warning: 'apikey' not found. Using placeholder.")
-    # Use a placeholder if config.py is not available
     apikey = "YOUR_GEMINI_API_KEY_HERE"
 
 try:
     from weather_config import weather_api_key
 except ImportError:
     print("Warning: 'weather_api_key' not found. Using placeholder.")
-    # Use a placeholder if weather_config.py is not available
     weather_api_key = "YOUR_OPENWEATHERMAP_API_KEY_HERE"
-# --- END PLACEHOLDER CONFIGURATION ---
 
-# List of jokes
 JOKES = [
     "Why don't scientists trust atoms? Because they make up everything!",
     "Why did the math book look sad? Because it had too many problems.",
@@ -42,81 +33,62 @@ JOKES = [
     "Why was the cell phone wearing glasses? Because it lost its contacts!",
 ]
 
-# Set the appearance mode for CustomTkinter
-ctk.set_appearance_mode("System")  # Options: "Light", "Dark", "System"
+ctk.set_appearance_mode("System")
 ctk.set_default_color_theme("blue")
 
 class JarvisApp(ctk.CTk):
-    """The main Jarvis GUI application."""
-
     def __init__(self):
         super().__init__()
 
-        # --- Initial Setup ---
         self.title("J.A.R.V.I.S. - Professional AI Assistant")
         self.geometry("800x600")
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        # --- Jarvis State ---
         self.engine = pyttsx3.init()
         voices = self.engine.getProperty('voices')
         if voices:
             self.engine.setProperty('voice', voices[0].id)
-        self.chatStr = "" # Holds the conversation history for context
+        self.chatStr = ""
 
-        # --- UI Elements ---
-        
-        # Main Frame for padding and structure
         main_frame = ctk.CTkFrame(self)
         main_frame.grid(row=0, column=0, padx=20, pady=20, sticky="nsew")
         main_frame.grid_columnconfigure(0, weight=1)
         main_frame.grid_rowconfigure(0, weight=1)
         main_frame.grid_rowconfigure(1, weight=0)
 
-        # Conversation Log (Large Text Box)
         self.log_textbox = ctk.CTkTextbox(main_frame, wrap="word", height=450, state="disabled")
         self.log_textbox.grid(row=0, column=0, padx=10, pady=(10, 5), sticky="nsew")
         self.log_message("Jarvis: Hello, I am your personal AI assistant. How can I help you today? Press the 'Listen' button to start speaking.")
 
-        # Status and Control Frame
         control_frame = ctk.CTkFrame(main_frame)
         control_frame.grid(row=1, column=0, padx=10, pady=(5, 10), sticky="ew")
-        control_frame.grid_columnconfigure((0, 2), weight=1) # Status label and space
-        control_frame.grid_columnconfigure(1, weight=0) # Button
+        control_frame.grid_columnconfigure((0, 2), weight=1)
+        control_frame.grid_columnconfigure(1, weight=0)
 
-        # Status Label
         self.status_label = ctk.CTkLabel(control_frame, text="STATUS: IDLE", font=ctk.CTkFont(size=16, weight="bold"))
         self.status_label.grid(row=0, column=0, padx=10, pady=10, sticky="w")
 
-        # Listen Button
         self.listen_button = ctk.CTkButton(control_frame, text="🎤 Listen to Command", command=self.listen_button_callback, height=40, fg_color="#1F6AA5")
         self.listen_button.grid(row=0, column=1, padx=20, pady=10)
 
-        # Clear Chat Button
-        self.clear_button = ctk.CTkButton(control_frame, text="🗑️ Clear Log", command=self.clear_log, width=100)
+        self.clear_button = ctk.CTkButton(control_frame, text="🗑 Clear Log", command=self.clear_log, width=100)
         self.clear_button.grid(row=0, column=2, padx=10, pady=10, sticky="e")
 
-
-    # --- Utility Methods ---
-
     def log_message(self, text):
-        """Writes text to the GUI log and prints to console."""
         self.log_textbox.configure(state="normal")
         self.log_textbox.insert(ctk.END, f"{text}\n")
         self.log_textbox.configure(state="disabled")
-        self.log_textbox.see(ctk.END) # Auto-scroll to the bottom
+        self.log_textbox.see(ctk.END)
         print(text)
 
     def clear_log(self):
-        """Clears the conversation log."""
         self.log_textbox.configure(state="normal")
         self.log_textbox.delete("1.0", ctk.END)
         self.log_textbox.configure(state="disabled")
         self.log_message("Jarvis: Log cleared. Ready for new commands.")
 
     def _say(self, text):
-        """Handles text-to-speech and logs the output."""
         self.log_message(f"Jarvis: {text}")
         try:
             self.engine.say(text)
@@ -124,10 +96,7 @@ class JarvisApp(ctk.CTk):
         except Exception as e:
             self.log_message(f"Error in speech: {e}")
 
-    # --- Core Jarvis Logic (Modified to be class methods) ---
-
     def _takeCommand(self):
-        """Captures voice input using speech_recognition."""
         r = sr.Recognizer()
         try:
             with sr.Microphone() as source:
@@ -135,7 +104,6 @@ class JarvisApp(ctk.CTk):
                 r.adjust_for_ambient_noise(source, duration=1.5)
                 self.status_label.configure(text="STATUS: LISTENING...")
 
-                # Increased timeout and phrase_time_limit for better responsiveness
                 audio = r.listen(source, timeout=5, phrase_time_limit=10)
 
                 self.status_label.configure(text="STATUS: RECOGNIZING...")
@@ -156,36 +124,59 @@ class JarvisApp(ctk.CTk):
             self._say("An unexpected error occurred while recognizing your voice.")
             return ""
 
+    def _play_youtube(self, song):
+        try:
+            from youtubesearchpython import VideosSearch
+            vs = VideosSearch(song, limit=1)
+            result = vs.result()
+            items = result.get("result") or []
+            if items:
+                link = items[0].get("link")
+                if link:
+                    sep = "&" if "?" in link else "?"
+                    webbrowser.open(f"{link}{sep}autoplay=1")
+                    return
+        except Exception:
+            pass
+
+        q = requests.utils.quote(song)
+        url = f"https://www.youtube.com/results?search_query={q}"
+        try:
+            r = requests.get(url, timeout=10)
+            m = re.findall(r"\/watch\?v=[\w-]+", r.text)
+            if not m:
+                m = re.findall(r"href=\"(\/watch\?v=[^\"]+)\"", r.text)
+            if m:
+                path = m[0]
+                if not path.startswith("http"):
+                    path = "https://www.youtube.com" + path
+                sep = "&" if "?" in path else "?"
+                webbrowser.open(f"{path}{sep}autoplay=1")
+            else:
+                webbrowser.open(url)
+        except Exception:
+            webbrowser.open(url)
+
     def _tell_joke(self):
-        """Tells a random joke."""
         joke = random.choice(JOKES)
         self._say(joke)
 
     def _toggle_windows_theme(self):
-        """Toggles Windows dark/light mode."""
         try:
             registry_path = r"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
-            # Read current theme
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_path, 0, winreg.KEY_READ) as key:
                 apps_use_light_theme = winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
-            
-            # Toggle value: 1 (light mode), 0 (dark mode)
             new_value = 0 if apps_use_light_theme == 1 else 1
-            
-            # Set new theme
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_path, 0, winreg.KEY_SET_VALUE) as key:
                 winreg.SetValueEx(key, "AppsUseLightTheme", 0, winreg.REG_DWORD, new_value)
                 winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, new_value)
-            
             mode = "Light mode" if new_value == 1 else "Dark mode"
             self._say(f"Switched to {mode}.")
         except Exception as e:
             self._say("Failed to toggle Windows theme. This feature only works on Windows.")
 
     def _enable_focus_mode(self):
-        """Enables Windows Focus Assist (Priority only)."""
         try:
-            # 1 = Priority only, 2 = Alarms only, 0 = Off
             subprocess.run(["powershell", "New-ItemProperty -Path HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -PropertyType DWORD -Force"], check=True)
             subprocess.run(["powershell", "New-ItemProperty -Path HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings -Name FocusAssist -Value 1 -PropertyType DWORD -Force"], check=True)
             self._say("Focus mode enabled. Notifications are set to priority only.")
@@ -193,7 +184,6 @@ class JarvisApp(ctk.CTk):
             self._say("Failed to enable focus mode. This feature only works on Windows.")
 
     def _get_weather(self, city="Bangalore"):
-        """Fetches weather information using OpenWeatherMap API."""
         url = f"https://api.openweathermap.org/data/2.5/weather?q={city}&appid={weather_api_key}&units=metric"
         try:
             response = requests.get(url, timeout=10)
@@ -217,7 +207,6 @@ class JarvisApp(ctk.CTk):
             return str(e)
 
     def _chat(self, query):
-        """Engages in a multi-turn conversation using the Gemini API."""
         self.chatStr += f"Harry: {query}\n Jarvis: "
 
         GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-pro:generateContent"
@@ -253,7 +242,6 @@ class JarvisApp(ctk.CTk):
             return str(e)
 
     def _ai(self, prompt):
-        """Generates a response to a single prompt (similar to chat, but without context)."""
         GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-pro:generateContent"
         headers = {"Content-Type": "application/json"}
         data = {
@@ -272,7 +260,6 @@ class JarvisApp(ctk.CTk):
                 except Exception:
                     text = "Sorry, I couldn't get a response from Gemini."
                 
-                # Save response to file
                 if not os.path.exists("Openai"):
                     os.mkdir("Openai")
                 file_name = f"Openai/prompt-{random.randint(1, 100000)}.txt"
@@ -288,17 +275,12 @@ class JarvisApp(ctk.CTk):
             self._say("An error occurred while running the AI command.")
             return ""
 
-    # --- Command Processing and GUI Integration ---
-
     def _handle_command(self, query):
-        """Processes the recognized voice command."""
         q = query.lower()
 
         if "send message" in q:
             try:
                 import pywhatkit
-                
-                # Define the phonebook (add your contacts here)
                 phonebook = {
                     "shweta": "+916360765028", 
                     "supriya": "+919902289079",
@@ -316,7 +298,6 @@ class JarvisApp(ctk.CTk):
                         if recipient in phonebook:
                             phone_number = phonebook[recipient]
 
-                            # Get current time and schedule the message 1 minute later
                             now = datetime.datetime.now()
                             hour = now.hour
                             minute = now.minute + 1
@@ -369,7 +350,6 @@ class JarvisApp(ctk.CTk):
             self._tell_joke()
 
         elif "weather" in q:
-            # Extract city if possible
             if "in" in q:
                 city = q.split("in")[-1].strip()
                 self._get_weather(city.capitalize())
@@ -390,38 +370,37 @@ class JarvisApp(ctk.CTk):
             self._say("Stopping Jarvis. Goodbye!")
             self.quit()
 
-        # Catch-all for conversational queries
+        elif "play" in q and ("on youtube" in q or "open youtube and play" in q):
+            song = q.replace("play", "").replace("on youtube", "").replace("open youtube and play", "").strip()
+            if song:
+                self._say(f"Searching for '{song}' on YouTube and playing it.")
+                self.log_message(f"Debug: Extracted song name: {song}")
+                try:
+                    self._play_youtube(song)  # Use the play_youtube function instead of pywhatkit
+                except Exception as e:
+                    self._say(f"An error occurred while trying to play the song: {e}")
+                    self.log_message(f"Error: {e}")
+            else:
+                self._say("I couldn't understand the song name. Please try again.")
+                self.log_message("Debug: Song name extraction failed.")
+
         else:
             self._say("Processing your request with the AI model.")
             self._chat(query)
 
-    # --- Threading and Button Logic ---
-
     def listen_button_callback(self):
-        """Starts the command handling process in a non-blocking thread."""
-        
-        # Disable the button to prevent multiple simultaneous calls
         self.listen_button.configure(state="disabled", text="🎤 Listening...")
         self.status_label.configure(text="STATUS: ACTIVE LISTENING")
-        
-        # Start a new thread for the blocking voice recognition and command handling
         threading.Thread(target=self._run_command_cycle, daemon=True).start()
 
     def _run_command_cycle(self):
-        """The main sequence of voice input and command processing."""
         try:
-            # 1. Take Command (this is the blocking part)
             query = self._takeCommand()
-
-            # 2. Process Command (non-blocking logic)
             if query:
                 self._handle_command(query)
-
         finally:
-            # 3. Update Status and re-enable the button once the cycle is complete
             self.listen_button.configure(state="normal", text="🎤 Listen to Command")
             self.status_label.configure(text="STATUS: IDLE")
-
 
 if __name__ == "__main__":
     app = JarvisApp()
