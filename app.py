@@ -13,18 +13,42 @@ import pyttsx3
 import requests
 import re
 
+# --- API KEY CONFIGURATION ---
+# NOTE: You must create 'config.py' and 'weather_config.py' in the same directory
+# to store your actual API keys.
 try:
     from config import apikey
 except ImportError:
-    print("Warning: 'apikey' not found. Using placeholder.")
+    print("Warning: 'apikey' not found. Using placeholder for Gemini.")
+    # REPLACE WITH YOUR ACTUAL GEMINI KEY
     apikey = "YOUR_GEMINI_API_KEY_HERE"
 
 try:
-    from weather_config import weather_api_keyC:
+    # Corrected variable name consistency
+    from weather_config import weather_api_key
 except ImportError:
-    print("Warning: 'weather_api_key' not found. Using placeholder.")
+    print("Warning: 'weather_api_key' not found. Using placeholder for OpenWeatherMap.")
+    # REPLACE WITH YOUR ACTUAL OPENWEATHERMAP KEY
     weather_api_key = "YOUR_OPENWEATHERMAP_API_KEY_HERE"
 
+# --- CONDITIONAL LIBRARY IMPORTS ---
+# Attempt to import pywhatkit for WhatsApp functionality.
+try:
+    import pywhatkit
+except ImportError:
+    pywhatkit = None
+    print("Warning: 'pywhatkit' not installed. WhatsApp message sending will be disabled.")
+
+# Attempt to import youtubesearchpython for reliable YouTube playback.
+try:
+    from youtubesearchpython import VideosSearch
+    print("Info: 'youtubesearchpython' imported successfully.")
+except ImportError:
+    VideosSearch = None
+    print("Warning: 'youtubesearchpython' not installed. Falling back to general search.")
+
+
+# --- CONSTANTS ---
 JOKES = [
     "Why don't scientists trust atoms? Because they make up everything!",
     "Why did the math book look sad? Because it had too many problems.",
@@ -48,9 +72,12 @@ class JarvisApp(ctk.CTk):
         self.engine = pyttsx3.init()
         voices = self.engine.getProperty('voices')
         if voices:
+            # Set speech properties
             self.engine.setProperty('voice', voices[0].id)
+            self.engine.setProperty('rate', 170)
         self.chatStr = ""
 
+        # --- GUI Setup ---
         main_frame = ctk.CTkFrame(self)
         main_frame.grid(row=0, column=0, padx=20, pady=20, sticky="nsew")
         main_frame.grid_columnconfigure(0, weight=1)
@@ -75,6 +102,7 @@ class JarvisApp(ctk.CTk):
         self.clear_button = ctk.CTkButton(control_frame, text="🗑 Clear Log", command=self.clear_log, width=100)
         self.clear_button.grid(row=0, column=2, padx=10, pady=10, sticky="e")
 
+    # --- Utility Methods ---
     def log_message(self, text):
         self.log_textbox.configure(state="normal")
         self.log_textbox.insert(ctk.END, f"{text}\n")
@@ -114,76 +142,92 @@ class JarvisApp(ctk.CTk):
         except sr.UnknownValueError:
             self._say("Sorry, I could not understand your voice. Please speak clearly.")
             return ""
-        except sr.RequestError as e:
+        except sr.RequestError:
             self._say("Sorry, there was a problem with the speech recognition service. Please check your internet connection.")
             return ""
         except sr.MicrophoneUnavailableError:
             self._say("Microphone not detected or not accessible. Please check your microphone settings.")
             return ""
-        except Exception as e:
+        except Exception:
             self._say("An unexpected error occurred while recognizing your voice.")
             return ""
 
+    # --- Action Methods ---
     def _play_youtube(self, song):
-        try:
-            from youtubesearchpython import VideosSearch
-            vs = VideosSearch(song, limit=1)
-            result = vs.result()
-            items = result.get("result") or []
-            if items:
-                link = items[0].get("link")
-                if link:
-                    sep = "&" if "?" in link else "?"
-                    webbrowser.open(f"{link}{sep}autoplay=1")
-                    return
-        except Exception:
-            pass
+        # Use the global VideosSearch object (imported conditionally)
+        global VideosSearch 
 
+        if VideosSearch:
+            self._say(f"Attempting to find '{song}' using the YouTube Search library...")
+            try:
+                vs = VideosSearch(song, limit=1)
+                result = vs.result()
+                items = result.get("result") or []
+                
+                if items and items[0].get("link"):
+                    link = items[0]["link"]
+                    # Autoplay is often blocked, so we just open the direct link.
+                    webbrowser.open(link)
+                    self._say(f"Successfully opened the video for {song}. You may need to press play.")
+                    return
+                
+            except Exception as e:
+                self.log_message(f"YouTube library error, falling back to general search: {e}")
+        
+        # Fallback: Open the general search page if the library failed or was not found/installed
         q = requests.utils.quote(song)
         url = f"https://www.youtube.com/results?search_query={q}"
-        try:
-            r = requests.get(url, timeout=10)
-            m = re.findall(r"\/watch\?v=[\w-]+", r.text)
-            if not m:
-                m = re.findall(r"href=\"(\/watch\?v=[^\"]+)\"", r.text)
-            if m:
-                path = m[0]
-                if not path.startswith("http"):
-                    path = "https://www.youtube.com" + path
-                sep = "&" if "?" in path else "?"
-                webbrowser.open(f"{path}{sep}autoplay=1")
-            else:
-                webbrowser.open(url)
-        except Exception:
-            webbrowser.open(url)
-
+        webbrowser.open(url)
+        self._say(f"Could not find a direct video. Opening YouTube search results for '{song}'.")
+        
     def _tell_joke(self):
         joke = random.choice(JOKES)
         self._say(joke)
 
     def _toggle_windows_theme(self):
+        if os.name != 'nt':
+            self._say("Failed to toggle Windows theme. This feature only works on Windows.")
+            return
+
         try:
             registry_path = r"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+            # Read current value for applications (light=1, dark=0)
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_path, 0, winreg.KEY_READ) as key:
                 apps_use_light_theme = winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
+            
             new_value = 0 if apps_use_light_theme == 1 else 1
+            
+            # Set new value for both applications and system
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_path, 0, winreg.KEY_SET_VALUE) as key:
                 winreg.SetValueEx(key, "AppsUseLightTheme", 0, winreg.REG_DWORD, new_value)
                 winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, new_value)
+            
             mode = "Light mode" if new_value == 1 else "Dark mode"
-            self._say(f"Switched to {mode}.")
-        except Exception as e:
-            self._say("Failed to toggle Windows theme. This feature only works on Windows.")
+            self._say(f"Switched Windows to {mode}.")
+        except Exception:
+            self._say("Failed to toggle Windows theme. Check permissions or if you are on a supported Windows version.")
 
     def _enable_focus_mode(self):
-        try:
-            subprocess.run(["powershell", "New-ItemProperty -Path HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -PropertyType DWORD -Force"], check=True)
-            subprocess.run(["powershell", "New-ItemProperty -Path HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings -Name FocusAssist -Value 1 -PropertyType DWORD -Force"], check=True)
-            self._say("Focus mode enabled. Notifications are set to priority only.")
-        except Exception as e:
+        if os.name != 'nt':
             self._say("Failed to enable focus mode. This feature only works on Windows.")
+            return
+            
+        try:
+            # Set notifications to 0 (disabled) and FocusAssist to 1 (Priority Only)
+            subprocess.run(["powershell", "New-ItemProperty -Path HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -PropertyType DWORD -Force"], check=True, capture_output=True)
+            subprocess.run(["powershell", "New-ItemProperty -Path HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings -Name FocusAssist -Value 1 -PropertyType DWORD -Force"], check=True, capture_output=True)
+            self._say("Focus mode enabled. Notifications are now suppressed.")
+        except subprocess.CalledProcessError:
+            self._say("Failed to enable focus mode. The Powershell command failed.")
+        except Exception:
+            self._say("An unexpected error occurred while trying to enable focus mode.")
+
 
     def _get_weather(self, city="Bangalore"):
+        if weather_api_key == "YOUR_OPENWEATHERMAP_API_KEY_HERE":
+            self._say("The weather API key is missing. Please set your OpenWeatherMap key in 'weather_config.py'.")
+            return ""
+            
         url = f"https://api.openweathermap.org/data/2.5/weather?q={city}&appid={weather_api_key}&units=metric"
         try:
             response = requests.get(url, timeout=10)
@@ -193,45 +237,53 @@ class JarvisApp(ctk.CTk):
                 temp = data["main"]["temp"]
                 humidity = data["main"]["humidity"]
                 wind = data["wind"]["speed"]
-                result = f"Current weather in {city}: {weather}, temperature {temp}°C, humidity {humidity}%, wind speed {wind} meters per second."
+                result = f"Current weather in {city.capitalize()}: {weather}, temperature {temp}°C, humidity {humidity}%, wind speed {wind} meters per second."
                 self._say(result)
                 return result
             else:
-                self._say("Sorry, I couldn't fetch the weather information. The city might be wrong or the API key is invalid.")
+                self._say(f"Sorry, I couldn't fetch the weather information. Status code {response.status_code}. The city name might be wrong.")
                 return ""
         except requests.exceptions.Timeout:
             self._say("The request to the weather service timed out. Please try again.")
             return "Timeout error."
-        except Exception as e:
+        except Exception:
             self._say("Error occurred while getting weather information.")
-            return str(e)
+            return ""
 
+    # --- AI/Chat Methods ---
     def _chat(self, query):
-        self.chatStr += f"Harry: {query}\n Jarvis: "
+        if apikey == "YOUR_GEMINI_API_KEY_HERE":
+            self._say("The Gemini API key is missing. Please set your key in 'config.py'.")
+            return "API Key Missing."
+            
+        self.chatStr += f"User: {query}\n Jarvis: "
 
-        GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-pro:generateContent"
+        # Changed to gemini-2.5-flash which is usually faster for chat
+        GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent"
         headers = {"Content-Type": "application/json"}
+        
+        # Using the entire chat history in the contents array
         data = {
             "contents": [
-                {"parts": [{"text": self.chatStr}]}
+                {"role": "user", "parts": [{"text": self.chatStr}]}
             ]
         }
         params = {"key": apikey}
 
         try:
-            response = requests.post(GEMINI_API_URL, headers=headers, params=params, data=json.dumps(data), timeout=15)
+            response = requests.post(GEMINI_API_URL, headers=headers, params=params, data=json.dumps(data), timeout=20)
             if response.status_code == 200:
                 result = response.json()
                 try:
                     reply = result["candidates"][0]["content"]["parts"][0]["text"]
                 except Exception:
-                    reply = "Sorry, I couldn't get a response from Gemini."
+                    reply = "Sorry, I couldn't get a clear response from Gemini."
 
                 self._say(reply)
                 self.chatStr += f"{reply}\n"
                 return reply
             else:
-                error_msg = f"Error contacting Gemini API: {response.status_code}."
+                error_msg = f"Error contacting Gemini API: {response.status_code}. Please check your API key."
                 self._say(error_msg)
                 return error_msg
         except requests.exceptions.Timeout:
@@ -241,52 +293,26 @@ class JarvisApp(ctk.CTk):
             self._say("An error occurred while contacting the AI API.")
             return str(e)
 
+    # Simplified _ai to just call _chat
     def _ai(self, prompt):
-        GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-pro:generateContent"
-        headers = {"Content-Type": "application/json"}
-        data = {
-            "contents": [
-                {"parts": [{"text": prompt}]}
-            ]
-        }
-        params = {"key": apikey}
-        
-        try:
-            response = requests.post(GEMINI_API_URL, headers=headers, params=params, data=json.dumps(data), timeout=15)
-            if response.status_code == 200:
-                result = response.json()
-                try:
-                    text = result["candidates"][0]["content"]["parts"][0]["text"]
-                except Exception:
-                    text = "Sorry, I couldn't get a response from Gemini."
-                
-                if not os.path.exists("Openai"):
-                    os.mkdir("Openai")
-                file_name = f"Openai/prompt-{random.randint(1, 100000)}.txt"
-                with open(file_name, "w", encoding="utf-8") as f:
-                    f.write(f"Gemini response for Prompt: {prompt} \n *************************\n\n{text}")
-                
-                self._say(f"I've generated a detailed response and saved it to {file_name}.")
-                return text
-            else:
-                self._say(f"Error generating AI response: {response.status_code}.")
-                return ""
-        except Exception as e:
-            self._say("An error occurred while running the AI command.")
-            return ""
+        return self._chat(prompt)
 
+    # --- Command Handler ---
     def _handle_command(self, query):
         q = query.lower()
 
         if "send message" in q:
-            try:
-                import pywhatkit
-                phonebook = {
-                    "shweta": "+916360765028", 
-                    "supriya": "+919902289079",
-                    "gollal": "+916363178966"
-                }
+            if not pywhatkit:
+                self._say("The 'pywhatkit' library is not installed, so I cannot send messages.")
+                return
 
+            phonebook = {
+                "shweta": "+916360765028", 
+                "supriya": "+919902289079",
+                "gollal": "+916363178966"
+            }
+            
+            try:
                 command_parts = q.split("send message to")
                 if len(command_parts) > 1:
                     recipient_and_message = command_parts[1].strip()
@@ -299,40 +325,31 @@ class JarvisApp(ctk.CTk):
                             phone_number = phonebook[recipient]
 
                             now = datetime.datetime.now()
-                            hour = now.hour
+                            # Schedule for 1 minute from now
                             minute = now.minute + 1
-
-                            self._say(f"Sending WhatsApp message '{message}' to {recipient.capitalize()} in a moment.")
-
+                            hour = now.hour
+                            if minute >= 60:
+                                minute -= 60
+                                hour = (hour + 1) % 24
+                                
+                            self._say(f"Scheduling WhatsApp message '{message}' to {recipient.capitalize()} for {hour:02d}:{minute:02d}.")
                             pywhatkit.sendwhatmsg(phone_number, message, hour, minute)
-                            self._say(f"Message scheduled and sent to {recipient.capitalize()}. A WhatsApp window should open shortly.")
                         else:
                             self._say(f"I don't have the phone number for {recipient.capitalize()} in my contacts.")
                     else:
                         self._say("I couldn't understand the message format. Please say 'send message to [name] saying [your message]'.")
                 else:
                     self._say("Please specify the recipient and the message.")
-            except ImportError:
-                self._say("The 'pywhatkit' library is not installed, so I cannot send messages.")
             except Exception as e:
                 self._say(f"I couldn't send the message. Please ensure WhatsApp Web is logged in. Error: {e}")
 
         elif "open whatsapp" in q:
-            self._say("Right away, Sir. Opening WhatsApp now.")
-            try:
-                webbrowser.open("https://web.whatsapp.com")
-                self._say("WhatsApp is now open, Sir.")
-            except Exception as e:
-                self._say("I encountered an issue while opening WhatsApp. Please try again.")
-                self.log_message(f"Error: {e}")
+            self._say("Right away, Sir. Opening WhatsApp web now.")
+            webbrowser.open("https://web.whatsapp.com")
 
         elif "open youtube" in q:
             self._say("Of course, Sir. Opening YouTube for you.")
-            try:
-                webbrowser.open("https://www.youtube.com")
-            except Exception as e:
-                self._say("I couldn't open YouTube. Please check your internet connection.")
-                self.log_message(f"Error: {e}")
+            webbrowser.open("https://www.youtube.com")
 
         elif "play a song" in q or "open spotify" in q:
             self._say("Opening Spotify to play music.")
@@ -358,7 +375,7 @@ class JarvisApp(ctk.CTk):
 
         elif "shutdown" in q:
             self._say("Shutting down your laptop in 1 second. Please save your work immediately.")
-            os.system("shutdown /s /t 1")
+            os.system("shutdown /s /t 1") 
             
         elif "focus mode" in q:
             self._enable_focus_mode()
@@ -374,20 +391,15 @@ class JarvisApp(ctk.CTk):
             song = q.replace("play", "").replace("on youtube", "").replace("open youtube and play", "").strip()
             if song:
                 self._say(f"Searching for '{song}' on YouTube and playing it.")
-                self.log_message(f"Debug: Extracted song name: {song}")
-                try:
-                    self._play_youtube(song)  # Use the play_youtube function instead of pywhatkit
-                except Exception as e:
-                    self._say(f"An error occurred while trying to play the song: {e}")
-                    self.log_message(f"Error: {e}")
+                self._play_youtube(song)
             else:
                 self._say("I couldn't understand the song name. Please try again.")
-                self.log_message("Debug: Song name extraction failed.")
 
         else:
             self._say("Processing your request with the AI model.")
             self._chat(query)
 
+    # --- Threading and UI Callbacks ---
     def listen_button_callback(self):
         self.listen_button.configure(state="disabled", text="🎤 Listening...")
         self.status_label.configure(text="STATUS: ACTIVE LISTENING")
@@ -399,8 +411,10 @@ class JarvisApp(ctk.CTk):
             if query:
                 self._handle_command(query)
         finally:
-            self.listen_button.configure(state="normal", text="🎤 Listen to Command")
-            self.status_label.configure(text="STATUS: IDLE")
+            # Use 'after' for thread-safe UI updates
+            self.after(100, lambda: self.listen_button.configure(state="normal", text="🎤 Listen to Command"))
+            self.after(100, lambda: self.status_label.configure(text="STATUS: IDLE"))
+
 
 if __name__ == "__main__":
     app = JarvisApp()
